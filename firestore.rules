@@ -4,7 +4,11 @@ rules_version = '2';
 // - 任何人：可以讀設定、大地紀錄、加分、各關即時狀態（學員頁要用）
 // - 管理員：用 email/密碼登入，UID 列在下面的 adminUids，可以改所有東西
 // - 關主、加分人員：匿名登入後，輸入的名字要在總控台設定的名單（staff 集合）裡，
-//   通過後會有一筆 sessions/{uid}。關主只能寫、改自己那一關；名字從名單移除就立刻失效
+//   而且要輸入總控台設定的「工作人員通關密碼」（staff/access 的 pin，只有管理員看得到），
+//   通過後會有一筆 sessions/{uid}。關主只能寫、改自己那一關；
+//   名字從名單移除、或總控台換了通關密碼，就立刻失效
+//   （名字會出現在公開的紀錄裡，所以光知道名字不夠，一定要有通關密碼）
+// - 加分人員每筆加減分限制在 ±BONUS_MAX（下面的 bonusMax()），管理員不受限
 // - 練習模式的資料放在 practice_ 開頭的集合，規則和正式資料相同
 //
 // 新增管理員：在 Firebase 後台 Authentication 建立帳號，把 UID 加進 adminUids，
@@ -43,8 +47,25 @@ service cloud.firestore {
       return exists(roster) && s.name in get(roster).data.names;
     }
 
+    function accessPath() {
+      return /databases/$(database)/documents/staff/access;
+    }
+
+    // 工作人員通關密碼：總控台設定，存在 staff/access（只有管理員讀得到）
+    function pinOk(pin) {
+      return exists(accessPath())
+        && get(accessPath()).data.get("pin", "") is string
+        && get(accessPath()).data.get("pin", "").size() >= 6
+        && pin == get(accessPath()).data.pin;
+    }
+
     function isStaff() {
-      return request.auth != null && exists(sessionPath()) && inRoster(me());
+      return request.auth != null && exists(sessionPath()) && inRoster(me()) && pinOk(me().get("pin", ""));
+    }
+
+    // 加分人員一筆最多加減多少分（要跟 config.js 的 BONUS_MAX 一致）
+    function bonusMax() {
+      return 1000;
     }
 
     function isStationStaff() {
@@ -75,12 +96,13 @@ service cloud.firestore {
         && request.resource.data.by == me().name);
     }
 
-    // 修改、刪除（標記為已刪除，可復原）：只能動自己那一關的
+    // 修改、刪除（標記為已刪除，可復原）：只能動自己那一關的，原本是誰送出的不能改
     function canUpdateGameRecord() {
       return isAdmin() || (isStationStaff()
         && resource.data.game == me().role
         && resource.data.station == me().station
-        && validGameRecord(request.resource.data));
+        && validGameRecord(request.resource.data)
+        && request.resource.data.get("by", null) == resource.data.get("by", null));
     }
 
     match /records_game/{id} {
@@ -97,20 +119,26 @@ service cloud.firestore {
     }
 
     // ---------- 加分（計分組、牧者共用）----------
+    function validBonusVal(v) {
+      return v is int && v >= -bonusMax() && v <= bonusMax();
+    }
+
     function canCreateBonus() {
       return isAdmin() || (isBonusStaff()
         && request.resource.data.npc == me().name
         && request.resource.data.team is string
         && request.resource.data.reason is string
-        && request.resource.data.val is int);
+        && validBonusVal(request.resource.data.val));
     }
 
-    // 只能修改、刪除（標記）自己送出的加分
+    // 只能修改、刪除（標記）自己送出的加分；隊伍、項目、分數不能改（要改請找總控台）
     function canUpdateBonus() {
       return isAdmin() || (isBonusStaff()
         && resource.data.npc == me().name
         && request.resource.data.npc == me().name
-        && request.resource.data.val is int);
+        && request.resource.data.get("team", null) == resource.data.get("team", null)
+        && request.resource.data.get("reason", null) == resource.data.get("reason", null)
+        && request.resource.data.get("val", null) == resource.data.get("val", null));
     }
 
     match /records_bonus/{id} {
@@ -170,11 +198,12 @@ service cloud.firestore {
       allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
       allow create: if request.auth != null
         && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(["role", "station", "name", "createdAt"])
+        && request.resource.data.keys().hasOnly(["role", "station", "name", "pin", "createdAt"])
         && (request.resource.data.role == "d2" || request.resource.data.role == "d3" || request.resource.data.role == "npc")
         && request.resource.data.station is int
         && request.resource.data.name is string
-        && inRoster(request.resource.data);
+        && inRoster(request.resource.data)
+        && pinOk(request.resource.data.get("pin", ""));
       allow delete: if isAdmin() || (request.auth != null && request.auth.uid == uid);
     }
   }

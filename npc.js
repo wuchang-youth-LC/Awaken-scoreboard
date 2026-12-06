@@ -5,6 +5,7 @@ import { computeCampTotals, GAME_COLUMNS } from "./games.js";
 import { campColumns, teamList, teamNum, autoEvent } from "./scoring.js";
 import { $, esc, toast, failText, connectionBadge } from "./ui.js";
 import { requireStaff, logoutStaff } from "./auth.js";
+import { BONUS_MAX } from "./config.js";
 
 const DEFAULT_QUICK = [10, 20, 30, 50, 100, -10];
 const LAST_EVENT_KEY = "awaken_bonus_last_event";
@@ -104,6 +105,7 @@ async function send(val) {
     if (!team) return toast("請先選隊伍", "warn");
     if (!event) return toast("請選擇項目", "warn");
     if (!Number.isInteger(val) || val === 0) return toast("請輸入分數", "warn");
+    if (Math.abs(val) > BONUS_MAX) return toast(`一次最多加減 ${BONUS_MAX} 分，更多請找總控台`, "warn");
     rememberEvent(day, event);
     const target = team;
     try {

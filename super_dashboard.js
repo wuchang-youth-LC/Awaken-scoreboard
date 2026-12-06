@@ -13,6 +13,7 @@ import { campColumns, campDays, parseDays, parseEventTimes, formatEventTimes, re
 import { $, esc, teamOptions, toast, toastCommit, connectionBadge, openModal, closeModal } from "./ui.js";
 import { requireAdmin, logoutAdmin } from "./auth.js";
 import { parseNames, rosterKey, sessionLabel } from "./roster.js";
+import { PIN_MIN_LENGTH } from "./config.js";
 import { recordFormHtml, readRecordForm } from "./record-form.js";
 
 const ADMIN_NAME = "總控台";   // 寫在公開資料上的記錄者名稱（不放 email）
@@ -472,7 +473,7 @@ $("bonus_save").addEventListener("click", async () => {
 
 // ---------- 工作人員名單與登入中的人 ----------
 
-let roster = {}, sessions = [], rosterDirty = false;
+let roster = {}, sessions = [], rosterDirty = false, staffPin = "";
 
 const rosterInput = (role, st, cfg) => `
     <div class="roster-row">
@@ -491,26 +492,40 @@ function renderRoster() {
 }
 
 function renderSessions() {
-    const inRoster = s => (roster[rosterKey(s.role, s.station)] || []).includes(s.name);
+    const inRoster = s => (roster[rosterKey(s.role, s.station)] || []).includes(s.name) && s.pin === staffPin;
     const order = { d2: 1, d3: 2, npc: 3 };
     const list = [...sessions].sort((a, b) => order[a.role] - order[b.role] || a.station - b.station || a.createdAt - b.createdAt);
     $("sessionList").innerHTML = list.length ? list.map(s => `
         <li>
             <div>
                 <div class="who">${esc(sessionLabel(s))}</div>
-                <div class="meta">${fmtTime(s.createdAt)} 登入${inRoster(s) ? "" : "・已不在名單中，無法再送出資料"}</div>
+                <div class="meta">${fmtTime(s.createdAt)} 登入${inRoster(s) ? "" : "・已不在名單中或通關密碼已更換，無法再送出資料"}</div>
             </div>
             <button class="btn btn-ghost danger" data-kick="${esc(s.id)}">強制登出</button>
         </li>`).join("") : `<li class="empty">目前沒有人登入</li>`;
 }
 
-document.addEventListener("input", e => { if (e.target.closest("#staff-panel input")) rosterDirty = true; });
+document.addEventListener("input", e => { if (e.target.closest("#staff-panel input") && e.target.id !== "staffPin") rosterDirty = true; });
 
 $("saveRosterBtn").addEventListener("click", async () => {
     const batch = writeBatch(db);
     document.querySelectorAll("[data-roster]").forEach(el => batch.set(doc(db, "staff", el.dataset.roster), { names: parseNames(el.value) }));
     batch.set(doc(db, "staff", "npc"), { names: parseNames($("roster_npc").value) });
     if (await run(commit(batch.commit()), "名單已儲存")) { rosterDirty = false; renderRoster(); }
+});
+
+function renderPin() {
+    $("pinStatus").textContent = staffPin
+        ? "已設定通關密碼。"
+        : "⚠ 還沒設定通關密碼：關主和加分人員現在都無法登入。";
+    if (document.activeElement !== $("staffPin")) $("staffPin").value = staffPin;
+}
+
+$("savePinBtn").addEventListener("click", async () => {
+    const pin = $("staffPin").value.trim();
+    if (pin.length < PIN_MIN_LENGTH) return toast(`通關密碼至少要 ${PIN_MIN_LENGTH} 個字`, "warn");
+    if (staffPin && pin !== staffPin && !confirm("換通關密碼後，目前登入的所有工作人員都要重新登入。確定要換？")) return;
+    await run(commit(setDoc(doc(db, "staff", "access"), { pin })), "通關密碼已儲存");
 });
 
 $("sessionList").addEventListener("click", e => {
@@ -523,7 +538,9 @@ const permissionHint = err => {
     if (err.code === "permission-denied") toast("讀不到工作人員資料：這個帳號沒有管理員權限", "error");
 };
 watchCollection("staff", list => {
-    roster = Object.fromEntries(list.map(d => [d.id, d.names || []]));
+    roster = Object.fromEntries(list.filter(d => d.id !== "access").map(d => [d.id, d.names || []]));
+    staffPin = list.find(d => d.id === "access")?.pin || "";
+    renderPin();
     renderRoster();
     renderSessions();
 }, permissionHint);

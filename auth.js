@@ -1,5 +1,5 @@
 // 登入：關主 / NPC 用「名字」、總控台用「管理員帳號密碼」
-// 關主：手機匿名登入 → 輸入名字 → 資料庫比對總控台的名單 → 建立 sessions/{uid}
+// 關主：手機匿名登入 → 輸入名字和工作人員通關密碼 → 資料庫比對總控台的名單和密碼 → 建立 sessions/{uid}
 // 同一支手機之後打開不用再輸入（除非被總控台移除）
 import {
     getAuth, signInAnonymously, signInWithEmailAndPassword, signOut, onAuthStateChanged, connectAuthEmulator
@@ -28,7 +28,7 @@ const AUTH_ERRORS = {
     "auth/invalid-email": "Email 格式不對",
     "auth/too-many-requests": "嘗試太多次，請稍等一下再試",
     "auth/network-request-failed": "連不上網路，請確認訊號後再試",
-    "permission-denied": "名單裡沒有這個名字，請確認有沒有打錯字，或聯絡計分組"
+    "permission-denied": "名字或通關密碼不對，請確認有沒有打錯字，或聯絡計分組"
 };
 const errorText = err => AUTH_ERRORS[err?.code] || `登入失敗（${err?.code || err?.message || "未知錯誤"}）`;
 
@@ -55,7 +55,8 @@ export async function requireStaff(role, station) {
     if (user) {
         try {
             const snap = await getDoc(sessionRef(user.uid));
-            if (snap.exists() && sessionMatches(snap.data(), role, station)) {
+            // 舊版登入（沒有通關密碼）已經不能送資料，要重新登入
+            if (snap.exists() && snap.data().pin && sessionMatches(snap.data(), role, station)) {
                 watchKick(user.uid);
                 return snap.data();
             }
@@ -72,9 +73,10 @@ function staffGate(role, station, otherSession) {
     const g = gate(`
         <img class="wordmark" src="assets/wordmark.jpg" alt="ALL IN">
         <h1 class="gate-title">${esc(title)}</h1>
-        <p>請輸入你的名字，要跟計分組登記的一樣</p>
+        <p>請輸入你的名字（要跟計分組登記的一樣）和工作人員通關密碼</p>
         ${otherSession ? `<p class="gate-note">這支手機目前登入的是：${esc(sessionLabel(otherSession))}<br>登入新的身分後，舊的會自動登出</p>` : ""}
         <div class="field"><input type="text" name="name" placeholder="你的名字" autocomplete="name" required></div>
+        <div class="field"><input type="password" name="pin" placeholder="工作人員通關密碼" autocomplete="current-password" required></div>
         <button class="btn btn-primary btn-block" type="submit">進入</button>
         <p class="hint"><a href="staff.html">不是這一關？回到入口</a></p>`);
     g.form.elements.name.focus();
@@ -83,14 +85,16 @@ function staffGate(role, station, otherSession) {
         g.form.addEventListener("submit", async e => {
             e.preventDefault();
             const name = normalizeName(g.form.elements.name.value);
+            const pin = g.form.elements.pin.value.trim();
             if (!name) return g.error("請輸入名字");
+            if (!pin) return g.error("請輸入通關密碼");
             g.error("");
             g.busy(true);
             try {
                 const user = auth.currentUser || (await signInAnonymously(auth)).user;
                 // 舊的身分要先刪掉，規則不允許直接改
                 await deleteDoc(sessionRef(user.uid)).catch(() => {});
-                const session = { role, station: role === "npc" ? 0 : station, name, createdAt: Date.now() };
+                const session = { role, station: role === "npc" ? 0 : station, name, pin, createdAt: Date.now() };
                 await setDoc(sessionRef(user.uid), session);
                 g.close();
                 watchKick(user.uid);
@@ -110,7 +114,7 @@ function watchKick(uid) {
     onSnapshot(sessionRef(uid), snap => {
         if (snap.exists()) { seen = true; return; }
         if (seen) {
-            alert("你已經被登出了，請重新輸入名字");
+            alert("你已經被登出了，請重新輸入名字和通關密碼");
             location.reload();
         }
     }, () => {});

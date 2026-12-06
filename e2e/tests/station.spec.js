@@ -1,5 +1,5 @@
 // 關主頁的實際操作流程
-import { test, expect, seedBase, setDocument, getDocument, listDocuments, staffLogin, expectNoErrors, NAMES } from "../helpers.js";
+import { test, expect, seedBase, setDocument, getDocument, listDocuments, staffLogin, expectNoErrors, NAMES, STAFF_PIN } from "../helpers.js";
 
 const D2_1 = "/station.html?game=d2&station=1";
 
@@ -8,16 +8,36 @@ test.beforeEach(async () => { await seedBase(); });
 test("不在名單上的名字進不去", async ({ page }) => {
     await page.goto(D2_1);
     await page.locator(".gate input[name=name]").fill("亂打的名字");
+    await page.locator(".gate input[name=pin]").fill(STAFF_PIN);
     await page.locator(".gate button[type=submit]").click();
-    await expect(page.locator(".gate .gate-error")).toContainText("名單裡沒有這個名字");
+    await expect(page.locator(".gate .gate-error")).toContainText("名字或通關密碼不對");
     await expect(page.locator(".gate")).toBeVisible();
 });
 
 test("名單上的人換到別關也進不去", async ({ page }) => {
     await page.goto("/station.html?game=d2&station=2");
     await page.locator(".gate input[name=name]").fill(NAMES.d2);
+    await page.locator(".gate input[name=pin]").fill(STAFF_PIN);
     await page.locator(".gate button[type=submit]").click();
-    await expect(page.locator(".gate .gate-error")).toContainText("名單裡沒有這個名字");
+    await expect(page.locator(".gate .gate-error")).toContainText("名字或通關密碼不對");
+});
+
+test("名字對、通關密碼錯也進不去（光知道公開紀錄裡的名字不能冒用）", async ({ page }) => {
+    await page.goto(D2_1);
+    await page.locator(".gate input[name=name]").fill(NAMES.d2);
+    await page.locator(".gate input[name=pin]").fill("wrong-pin");
+    await page.locator(".gate button[type=submit]").click();
+    await expect(page.locator(".gate .gate-error")).toContainText("名字或通關密碼不對");
+    await expect(page.locator(".gate")).toBeVisible();
+});
+
+test("總控台換通關密碼後，舊的登入不能再送資料", async ({ page }) => {
+    await staffLogin(page, D2_1, NAMES.d2);
+    await setDocument("staff/access", { pin: "new-pin-456" });
+    await page.locator('#teamPickers select[data-team="0"]').selectOption("第2隊");
+    await page.locator("#startBtn").click();
+    await expect.poll(async () => (await getDocument("state/live"))?.active?.d2?.["1"]).toBeUndefined();
+    page.errors.length = 0;   // 被拒絕的寫入會記一筆錯誤，這裡是預期的
 });
 
 test("單隊闖關：開始 → 過關 → 給讚 → 送出 → 自動空關", async ({ page }) => {

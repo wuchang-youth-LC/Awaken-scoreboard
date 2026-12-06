@@ -1,5 +1,5 @@
 // 總控台
-import { test, expect, seedBase, setDocument, getDocument, listDocuments, adminLogin, expectNoErrors, NAMES } from "../helpers.js";
+import { test, expect, seedBase, setDocument, getDocument, listDocuments, adminLogin, expectNoErrors, NAMES, STAFF_PIN } from "../helpers.js";
 
 test.beforeEach(async () => { await seedBase(); });
 
@@ -93,12 +93,28 @@ test("儲存工作人員名單後，新名字可以登入", async ({ page, brows
     const other = await (await browser.newContext(test.info().project.use)).newPage();
     await other.goto("/station.html?game=d2&station=2");
     await other.locator(".gate input[name=name]").fill("新關主");
+    await other.locator(".gate input[name=pin]").fill(STAFF_PIN);
     await other.locator(".gate button[type=submit]").click();
     await expect(other.locator(".gate")).toHaveCount(0);
 
     // 總控台看得到他登入了
     await expect(page.locator("#sessionList")).toContainText("新關主");
     await other.close();
+});
+
+test("設定工作人員通關密碼", async ({ page }) => {
+    await setDocument("staff/access", {});
+    await adminLogin(page);
+    await page.locator('.tab[data-tab="staff-panel"]').click();
+    await expect(page.locator("#pinStatus")).toContainText("還沒設定通關密碼");
+    await page.locator("#staffPin").fill("123");
+    await page.locator("#savePinBtn").click();
+    await expect(page.locator(".toast").last()).toContainText("至少要 6 個字");
+    await page.locator("#staffPin").fill("new-pin-789");
+    await page.locator("#savePinBtn").click();
+    await expect.poll(async () => (await getDocument("staff/access"))?.pin).toBe("new-pin-789");
+    await expect(page.locator("#pinStatus")).toContainText("已設定通關密碼");
+    expectNoErrors(page);
 });
 
 test("練習模式開關與清空練習資料", async ({ page }) => {
@@ -153,6 +169,7 @@ test("營會日期改成總控台設定，大表和加分頁跟著變", async ({
     const npc = await (await browser.newContext(test.info().project.use)).newPage();
     await npc.goto("/npc.html");
     await npc.locator(".gate input[name=name]").fill(NAMES.npc);
+    await npc.locator(".gate input[name=pin]").fill(STAFF_PIN);
     await npc.locator(".gate button[type=submit]").click();
     await expect(npc.locator("#daySelect option")).toHaveText([/7\/1/, /7\/2/, /7\/3/]);
     await npc.locator("#daySelect").selectOption("7/3");
