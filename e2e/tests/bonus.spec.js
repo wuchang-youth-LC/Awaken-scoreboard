@@ -1,13 +1,24 @@
 // 場內加分頁（計分組、牧者）
-import { test, expect, seedBase, setDocument, getDocument, listDocuments, staffLogin, expectNoErrors, NAMES } from "../helpers.js";
+import { test, expect, seedBase, setDocument, getDocument, listDocuments, staffLogin, expectNoErrors, NAMES, STAFF_PIN } from "../helpers.js";
 
 test.beforeEach(async () => { await seedBase(); });
 
 test("不在名單上的名字進不去", async ({ page }) => {
     await page.goto("/npc.html");
     await page.locator(".gate input[name=name]").fill("亂打的名字");
+    await page.locator(".gate input[name=pin]").fill(STAFF_PIN);
     await page.locator(".gate button[type=submit]").click();
-    await expect(page.locator(".gate .gate-error")).toContainText("名單裡沒有這個名字");
+    await expect(page.locator(".gate .gate-error")).toContainText("名字或通關密碼不對");
+});
+
+test("一次加超過上限會被擋下", async ({ page }) => {
+    await staffLogin(page, "/npc.html", NAMES.npc);
+    await page.locator("#teamGrid button").first().click();
+    await page.locator("#scoreInput").fill("5000");
+    await page.locator("#submitBtn").click();
+    await expect(page.locator(".toast").last()).toContainText("一次最多加減");
+    expect(await listDocuments("records_bonus")).toHaveLength(0);
+    expectNoErrors(page);
 });
 
 test("選隊伍 → 按常用分數就送出，隊伍總分即時更新", async ({ page }) => {

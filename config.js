@@ -19,6 +19,12 @@ export const CAMP = {
     days: ["7/2", "7/3", "7/4", "7/5"]
 };
 
+// 加分人員一筆最多加減多少分（要跟 firestore.rules 的 bonusMax() 一致；總控台不受限）
+export const BONUS_MAX = 1000;
+
+// 工作人員通關密碼最少幾個字（firestore.rules 的 pinOk() 也檢查 6）
+export const PIN_MIN_LENGTH = 6;
+
 // 系統保留欄位：大表中名稱相同的欄位會自動填入遊戲成績
 export const D2_COLUMN = "大地(D2)";
 export const D3_COLUMN = "大地(D3)";

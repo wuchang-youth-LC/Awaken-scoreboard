@@ -9,6 +9,8 @@ const OWNER = { Authorization: "Bearer owner", "Content-Type": "application/json
 // 測試專用的管理員帳號，只存在模擬器裡。UID 要跟 firestore.rules 的 adminUids() 一致
 export const ADMIN = { uid: "iViyXdvj0oeS1GCwMytDFMphsg82", email: "admin@e2e.test", password: "e2e-only-pass" };
 export const NAMES = { d2: "測試關主", d3: "測試對抗", npc: "測試加分" };
+// 工作人員通關密碼（只存在模擬器裡）
+export const STAFF_PIN = "e2e-pin-123";
 
 // ---------- Firestore REST 格式轉換 ----------
 
@@ -79,6 +81,7 @@ export async function seedBase(extra = {}) {
     await setDocument("staff/d2_1", { names: [NAMES.d2] });
     await setDocument("staff/d3_1", { names: [NAMES.d3] });
     await setDocument("staff/npc", { names: [NAMES.npc] });
+    await setDocument("staff/access", { pin: STAFF_PIN });
 }
 
 // ---------- 頁面 ----------
@@ -108,9 +111,10 @@ export const test = base.extend({
 });
 export { expect };
 
-export async function staffLogin(page, url, name) {
+export async function staffLogin(page, url, name, pin = STAFF_PIN) {
     await page.goto(url);
     await page.locator(".gate input[name=name]").fill(name);
+    await page.locator(".gate input[name=pin]").fill(pin);
     await page.locator(".gate button[type=submit]").click();
     await expect(page.locator(".gate")).toHaveCount(0);
 }

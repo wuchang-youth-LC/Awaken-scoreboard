@@ -84,6 +84,13 @@
             <div class="field"><input type="text" id="roster_npc" placeholder="例如：王小明, 李大華"></div>
             <p class="hint">工作人員入口：<b id="staffUrl"></b>（把這個網址傳給大家就好）</p>
         </div>
+        <div class="panel" style="margin-bottom:12px;">
+            <h2 class="section-title" style="margin-top:0;">工作人員通關密碼</h2>
+            <p class="hint" id="pinStatus"></p>
+            <div class="field"><input type="text" id="staffPin" placeholder="至少 6 個字，建議英文加數字" autocomplete="off"></div>
+            <button class="btn btn-outline" id="savePinBtn">儲存通關密碼</button>
+            <p class="hint">關主和加分人員登入時，除了名字還要輸入這組密碼（名字會出現在公開紀錄裡，光靠名字任何人都能冒用）。換密碼後，所有人都要重新登入。</p>
+        </div>
         <div class="panel">
             <h2 class="section-title" style="margin-top:0;">目前登入中</h2>
             <ul class="record-list online-list" id="sessionList"></ul>
